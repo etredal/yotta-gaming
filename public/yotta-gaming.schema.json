@@ -75,6 +75,7 @@
           "properties": { "x": { "type": "number", "minimum": 0, "maximum": 1 }, "y": { "type": "number", "minimum": 0, "maximum": 1 } } }
       }
     },
-    "screenshots": { "type": "array", "maxItems": 8, "items": { "type": "string", "pattern": "\\.(jpe?g|png|webp)$" }, "description": "Store-page images, paths in the bundle (or beside yotta-gaming.json when publishing with the CLI). Max 2 MB each." }
+    "screenshots": { "type": "array", "maxItems": 8, "items": { "type": "string", "pattern": "\\.(jpe?g|png|webp)$" }, "description": "Store-page images, paths in the bundle (or beside yotta-gaming.json when publishing with the CLI). Max 2 MB each." },
+    "clip": { "type": "string", "pattern": "\\.mp4$", "description": "A short silent gameplay clip, shown first on the game page: 10-20 seconds, H.264 .mp4, 1280x720, max 8 MB. No sound is played. A path in the bundle (or beside yotta-gaming.json when publishing with the CLI)." }
   }
 }

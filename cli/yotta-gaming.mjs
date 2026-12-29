@@ -24,12 +24,12 @@ import { join, resolve, dirname, basename, relative, sep, isAbsolute } from 'nod
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { MANIFEST_NAMES, validateManifest, validateFiles, cleanPath, storeImages } from '../server/src/manifest.js';
+import { MANIFEST_NAMES, validateManifest, validateFiles, cleanPath, storeFiles } from '../server/src/manifest.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // The CLI package's version. Bump it whenever anything packed by scripts/pack-cli.mjs changes:
 // released versions are permanent, and the build refuses to change one.
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 const DEFAULT_API = 'https://yottagaming.net';
 const CRED_FILE = join(homedir(), '.yotta-gaming', 'credentials.json');
 const OLD_CRED_FILE = join(homedir(), '.lumen-gaming', 'credentials.json');
@@ -120,8 +120,8 @@ function bundle(dir = '.') {
   try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')); } catch (err) {
     throw new CliError(`${basename(manifestPath)} is not valid JSON: ${err.message}`, { code: 'MANIFEST_INVALID' });
   }
-  // The cover and screenshots named in the manifest but not in the build: take them from beside yotta-gaming.json.
-  for (const s of storeImages(manifest)) {
+  // The pictures and clip named in the manifest but not in the build: take them from beside yotta-gaming.json.
+  for (const s of storeFiles(manifest)) {
     const p = cleanPath(s);
     if (!p || files.some(f => f.path === p)) continue;
     const abs = join(dirname(manifestPath), p);

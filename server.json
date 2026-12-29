@@ -3,13 +3,13 @@
   "name": "io.github.etredal/yotta-gaming",
   "title": "Yotta Gaming",
   "description": "Publish browser games, made with any engine or library, to the Yotta Gaming store.",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "websiteUrl": "https://yottagaming.net/publish",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "yotta-gaming",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }],
       "environmentVariables": [

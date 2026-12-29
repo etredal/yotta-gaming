@@ -56,6 +56,7 @@ them, and crops them to fit. Put the title in `logo` instead. Use real frames fr
       "focus":  { "x": 0.6, "y": 0.42 }      // the point of interest in `wide`, 0-1 from left and top
     },
     "screenshots": ["yotta-gaming/screenshot-1.jpg"]   // 16:9 frames as played, up to 8
+    "clip": "yotta-gaming/clip.mp4"        // 10-20 seconds of play, silent, 1280x720
 
 Where each is shown:
 - wide: the featured tile on desktop, wide tiles, store cards, the game page, banners.
@@ -67,6 +68,9 @@ Where each is shown:
 - logo: drawn over the featured tile in place of plain text. Light or outlined lettering
   with a glow or shadow, so it reads on the art; trim empty space around it.
 - screenshots: the game page gallery, shown uncropped.
+- clip (optional): plays silently and on repeat at the top of the game page, and behind the
+  featured tile on computers. H.264 .mp4, at most 8 MB, no words needed. Show real play from
+  its first second.
 
 Fallbacks: a missing square or tall uses `wide` (cropped around `focus`); a missing `wide` uses
 the older single `cover` field (16:9, still accepted); with none of them the store draws art.
@@ -95,7 +99,10 @@ call still works (localStorage fallbacks), so the game stays playable on its own
     YottaGaming.onPause(paused => { /* the Yotta Gaming overlay opened/closed: pause your loop */ });
 
 Importing the SDK also makes Yotta Gaming's overlay hotkeys (Shift+Tab) and screenshots (F2) work
-inside your game. Undeclared achievement or leaderboard ids are rejected by the platform.
+inside your game, and clips (F8, SDK 0.6.2 and later): players film the game, trim it and share it to
+YouTube Shorts or Instagram Reels with your game's short link, https://yottagaming.net/<game-id>.
+Clips show the biggest <canvas>, not HTML drawn over it, and have the game's Web Audio sound (not
+<audio> elements); import the SDK before creating an AudioContext. Undeclared achievement or leaderboard ids are rejected by the platform.
 
 Multiplayer (declare "multiplayer": { "maxPlayers": 2-8 } in yotta-gaming.json). Rooms are for
 friends: the player who makes a room, their friends, and friends someone in the room invited.

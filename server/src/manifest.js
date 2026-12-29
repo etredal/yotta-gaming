@@ -14,6 +14,7 @@ export const LIMITS = {
   files: 2000,
   screenshots: 8,
   screenshotBytes: 2 * 1024 * 1024,
+  clipBytes: 8 * 1024 * 1024,
   roomPlayers: 8,                  // most players a multiplayer room can hold
 };
 
@@ -26,6 +27,7 @@ const COLOR = /^#[0-9a-fA-F]{6}$/;
 const INPUTS = ['keyboard', 'mouse', 'gamepad', 'touch'];
 const ART_STYLES = ['pixel', 'neon', 'plain'];
 const IMAGE = /\.(jpe?g|png|webp)$/i;
+const CLIP = /\.mp4$/i;
 const SAFE_IMAGE_PATH = /^(\.\/)?[A-Za-z0-9_][A-Za-z0-9._/-]*$/;
 /** images.* pictures: wide 16:9 key art, tall 3:4 box art, square 1:1 tiles, logo with transparency. */
 export const IMAGE_SHAPES = ['wide', 'tall', 'square', 'logo'];
@@ -54,7 +56,7 @@ export function validateManifest(m, files = null) {
     v.slice(0, max).forEach((x, i) => each(`${path}[${i}]`, x));
   };
   const known = new Set(['$schema', 'id', 'title', 'tagline', 'developer', 'version', 'released', 'entry', 'tags', 'art', 'sessionMinutes',
-    'input', 'description', 'features', 'controls', 'achievements', 'leaderboards', 'multiplayer', 'updates', 'screenshots', 'cover', 'images']);
+    'input', 'description', 'features', 'controls', 'achievements', 'leaderboards', 'multiplayer', 'updates', 'screenshots', 'clip', 'cover', 'images']);
   for (const k of Object.keys(m)) if (!known.has(k)) bad(k, 'is not a known field', 'MANIFEST_UNKNOWN_FIELD');
 
   str('id', m.id, { min: 3, max: 40, re: SLUG });
@@ -123,14 +125,15 @@ export function validateManifest(m, files = null) {
     str(`${p}.title`, u.title, { max: 80 });
     arr(`${p}.notes`, u.notes, 20, (q, n) => str(q, n, { max: 300 }));
   });
-  const image = (p, s) => {
+  const image = (p, s, re = IMAGE, kinds = '.jpg, .png or .webp') => {
     str(p, s, { max: 200 });
-    if (typeof s === 'string' && !IMAGE.test(s)) bad(p, 'must be a .jpg, .png or .webp file');
+    if (typeof s === 'string' && !re.test(s)) bad(p, `must be a ${kinds} file`);
     // The store puts these paths into HTML and CSS: nothing that could break out of them.
-    if (typeof s === 'string' && !SAFE_IMAGE_PATH.test(s)) bad(p, 'image paths may only use letters, numbers, ".", "_", "-" and "/"');
+    if (typeof s === 'string' && !SAFE_IMAGE_PATH.test(s)) bad(p, 'paths may only use letters, numbers, ".", "_", "-" and "/"');
     if (files && typeof s === 'string' && !files.some(f => f.path === cleanPath(s))) bad(p, `file "${s}" is not in the bundle`, 'MANIFEST_MISSING_FILE');
   };
-  arr('screenshots', m.screenshots, LIMITS.screenshots, image);
+  arr('screenshots', m.screenshots, LIMITS.screenshots, (p, s) => image(p, s));
+  if (m.clip !== undefined) image('clip', m.clip, CLIP, '.mp4');
   if (m.cover !== undefined) image('cover', m.cover);
   // Store art in the shapes the store shows (see IMAGE_SHAPES), plus a logo and a focal point.
   if (m.images !== undefined) {
@@ -158,6 +161,9 @@ export const storeImages = m => [
   ...IMAGE_SHAPES.map(k => m?.images?.[k]).filter(v => typeof v === 'string'),
   ...(Array.isArray(m?.screenshots) ? m.screenshots : []),
 ];
+
+/** Everything the store page shows from a build: its images and its gameplay clip. */
+export const storeFiles = m => [...storeImages(m), ...(typeof m?.clip === 'string' ? [m.clip] : [])];
 
 /** Normalises a bundle path ("./a/b.js" -> "a/b.js"); returns null for anything unsafe. */
 export function cleanPath(p) {

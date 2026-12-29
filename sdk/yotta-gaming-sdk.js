@@ -28,6 +28,10 @@
  * On Yotta Gaming, games run on their own origin, so the SDK also forwards the overlay hotkeys
  * (Shift+Tab, F2) to the store and takes screenshots of the game's canvas when asked.
  * Importing the SDK is enough for those two; they start on their own inside Yotta Gaming.
+ *
+ * Clips work the same way: when the player presses Clip (F8), the SDK films the game's biggest canvas
+ * with its Web Audio sound and hands the video to the store, where they trim and share it. Nothing is
+ * filmed until the player asks. Import the SDK before you create an AudioContext, so clips have sound.
  */
 
 const VERSION = 1;
@@ -62,24 +66,39 @@ function onMessage(e) {
       blob => send({ type: 'captured', reqId: d.reqId, blob }),
       err => send({ type: 'captured', reqId: d.reqId, error: String(err.message ?? err) }),
     );
+  } else if (d.type === 'clip-start') {
+    clips.start(!!d.replay).then(
+      r => send({ type: 'clip-started', reqId: d.reqId, ...r }),
+      err => send({ type: 'clip-started', reqId: d.reqId, error: String(err.message ?? err) }),
+    );
+  } else if (d.type === 'clip-take') {
+    clips.take().then(
+      r => send({ type: 'clip', reqId: d.reqId, ...r }),
+      err => send({ type: 'clip', reqId: d.reqId, error: String(err.message ?? err) }),
+    );
+  } else if (d.type === 'clip-off') {
+    clips.stop();
   } else if (d.type === 'reply' && pending.has(d.reqId)) {
     pending.get(d.reqId)(d.data ?? null);
     pending.delete(d.reqId);
   } else if (d.type === 'room') {
     if (currentRoom && currentRoom.code === d.code) currentRoom._event(d.event);
   } else if (d.type === 'pause' || d.type === 'resume') {
+    clips.pause(d.type === 'pause');
     pauseListeners.forEach(fn => fn(d.type === 'pause'));
   }
 }
 
-// The store can't see keys pressed inside a game on another origin, so we pass on its two hotkeys.
+// The store can't see keys pressed inside a game on another origin, so we pass on its hotkeys.
 function forwardHotkeys(e) {
-  const key = e.key === 'Tab' && e.shiftKey ? 'overlay' : e.key === 'F2' ? 'screenshot' : null;
+  const key = e.key === 'Tab' && e.shiftKey ? 'overlay' : e.key === 'F2' ? 'screenshot' : e.key === 'F8' && clips.supported ? 'clip' : null;
   if (!key) return;
   e.preventDefault();
   e.stopPropagation();
-  send({ type: 'hotkey', key });
+  if (!e.repeat) send({ type: 'hotkey', key });
 }
+
+const biggestCanvas = () => [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
 
 /**
  * Screenshot of the biggest canvas as a JPEG Blob. WebGL clears its buffer after each frame,
@@ -87,7 +106,7 @@ function forwardHotkeys(e) {
  */
 function captureCanvas(maxWidth = 1600) {
   return new Promise((resolve, reject) => {
-    const canvas = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+    const canvas = biggestCanvas();
     if (!canvas) return reject(new Error('No canvas to capture'));
     requestAnimationFrame(() => {
       try {
@@ -103,6 +122,245 @@ function captureCanvas(maxWidth = 1600) {
     });
   });
 }
+
+// --- clips ----------------------------------------------------------------------------------
+//
+// The game's sound: whatever is connected to an AudioContext's speakers. connect() is wrapped only to
+// remember those nodes; the sound itself is untouched. While filming they also feed the clip.
+
+const speakers = new Map(); // AudioNode, held weakly -> nothing kept alive
+let tap = null;             // node -> connects it to the clip, while filming
+
+function watchAudio() {
+  const Node = window.AudioNode;
+  if (!Node || !window.AudioDestinationNode) return;
+  const { connect, disconnect } = Node.prototype;
+  const live = d => d instanceof AudioDestinationNode && !(window.OfflineAudioContext && d.context instanceof OfflineAudioContext);
+  const refs = new WeakMap();
+  Node.prototype.connect = function (to, ...rest) {
+    const out = connect.call(this, to, ...rest);
+    try {
+      if (live(to)) {
+        if (!refs.has(this)) {
+          if (speakers.size > 500) for (const r of speakers.keys()) if (!r.deref()) speakers.delete(r);
+          refs.set(this, new WeakRef(this));
+        }
+        speakers.set(refs.get(this), true);
+        tap?.add(this);
+      }
+    } catch { /* never break the game's sound */ }
+    return out;
+  };
+  Node.prototype.disconnect = function (...args) {
+    const out = disconnect.apply(this, args);
+    try {
+      if (refs.has(this) && (!args.length || typeof args[0] === 'number' || live(args[0]))) {
+        speakers.delete(refs.get(this));
+        tap?.remove(this);
+      }
+    } catch { /* same */ }
+    return out;
+  };
+}
+
+/** Mixes every AudioContext the game uses into one track. */
+async function openTap() {
+  const Ctx = window.AudioContext;
+  if (!Ctx) return null;
+  const mix = new Ctx();
+  // Without a running context the track never delivers, and could hold the video up.
+  if (mix.state !== 'running') await Promise.race([mix.resume().catch(() => {}), new Promise(r => setTimeout(r, 400))]);
+  if (mix.state !== 'running') { mix.close().catch(() => {}); return null; }
+  const out = mix.createMediaStreamDestination();
+  // A track nothing plays into never delivers, and the recorder then waits for it and writes nothing
+  // at all. Constant silence keeps it going while the game is quiet.
+  const silence = mix.createConstantSource();
+  silence.offset.value = 0;
+  silence.connect(out);
+  silence.start();
+  const inputs = new Map(); // the game's context -> its stream node
+  const t = {
+    track: out.stream.getAudioTracks()[0],
+    add(node) {
+      let d = inputs.get(node.context);
+      if (!d) {
+        d = node.context.createMediaStreamDestination();
+        inputs.set(node.context, d);
+        mix.createMediaStreamSource(d.stream).connect(out);
+      }
+      node.connect(d);
+    },
+    remove(node) {
+      const d = inputs.get(node.context);
+      if (d) try { node.disconnect(d); } catch { /* wasn't connected */ }
+    },
+    close() {
+      for (const r of speakers.keys()) { const n = r.deref(); if (n) t.remove(n); }
+      mix.close().catch(() => {});
+    },
+  };
+  for (const r of speakers.keys()) { const n = r.deref(); if (n) try { t.add(n); } catch { /* a closed context */ } }
+  return t;
+}
+
+const CLIP_FPS = 30;
+const CLIP_MAX = 60;     // seconds a clip the player starts can last
+const REPLAY_PART = 30;  // instant replay: two recordings half a part out of step, so 15 to 30 seconds are ready
+const CLIP_SIDE = 1920;  // longest side
+
+const clips = {
+  supported: inFrame && typeof MediaRecorder !== 'undefined' && !!window.HTMLCanvasElement?.prototype.captureStream,
+  on: null,
+
+  get mime() {
+    const webm = ['video/webm;codecs=vp8,opus', 'video/webm'];
+    const mp4 = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4'];
+    const apple = /Apple/.test(navigator.vendor ?? '');
+    return (apple ? [...mp4, ...webm] : [...webm, ...mp4]).find(m => MediaRecorder.isTypeSupported(m)) ?? '';
+  },
+
+  /** replay: keep the last seconds ready instead of filming one clip from now. */
+  async start(replay) {
+    clips.stop();
+    if (!clips.supported) throw new Error("This browser can't record video");
+    const src = biggestCanvas();
+    if (!src?.width || !src.height) throw new Error('This game has no picture to record yet');
+    const k = Math.min(1, CLIP_SIDE / Math.max(src.width, src.height));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(src.width * k / 2) * 2;
+    cv.height = Math.round(src.height * k / 2) * 2;
+    const c = { replay, cv, ctx: cv.getContext('2d', { alpha: false }), parts: [], paused: false, last: 0 };
+    clips.on = c;
+    const sound = await openTap();
+    if (clips.on !== c) { sound?.close(); throw new Error('Recording was stopped'); }
+    c.stream = cv.captureStream(CLIP_FPS);
+    if (sound) { tap = c.tap = sound; c.stream.addTrack(sound.track); }
+    c.onhide = () => clips._hold();
+    document.addEventListener('visibilitychange', c.onhide);
+    clips._loop(c);
+    return { replay, sound: !!sound, max: replay ? REPLAY_PART : CLIP_MAX };
+  },
+
+  _begin() {
+    const c = clips.on;
+    const part = { ms: 0, chunks: [] };
+    part.rec = new MediaRecorder(c.stream, { mimeType: clips.mime, videoBitsPerSecond: 10e6, audioBitsPerSecond: 160e3 });
+    part.rec.ondataavailable = e => { if (e.data.size) part.chunks.push(e.data); };
+    part.rec.start(1000);
+    if (clips._held(c)) part.rec.pause();
+    c.parts.push(part);
+  },
+  _drop(part) {
+    part.rec.ondataavailable = null;
+    if (part.rec.state !== 'inactive') part.rec.stop();
+  },
+  _held: c => c.paused || document.hidden,
+  /** Nothing is filmed while the game is paused or its tab is hidden. */
+  _hold() {
+    const c = clips.on;
+    if (!c) return;
+    const held = clips._held(c);
+    for (const { rec } of c.parts) {
+      if (held && rec.state === 'recording') rec.pause();
+      else if (!held && rec.state === 'paused') rec.resume();
+    }
+  },
+  pause(p) {
+    if (!clips.on) return;
+    clips.on.paused = p;
+    clips._hold();
+  },
+
+  /**
+   * Copies the game's canvas each frame. The next frame is asked for from a message, after the game
+   * has asked for its own, so ours always runs after the game has drawn (WebGL clears its picture
+   * once it is on screen).
+   */
+  _loop(c) {
+    const { port1, port2 } = new MessageChannel();
+    c.port = port2;
+    const next = () => port2.postMessage(0);
+    port1.onmessage = () => requestAnimationFrame(now => {
+      if (clips.on !== c) return;
+      let dt = now - c.last;
+      if (dt >= 1000 / CLIP_FPS - 4) {
+        c.last = now;
+        if (!clips._held(c)) {
+          try { clips._draw(c); } catch { /* a frame lost */ }
+          if (!c.begun) { c.begun = true; dt = 0; clips._begin(); clips._draw(c); } // so a clip never opens on nothing
+          for (const p of c.parts) p.ms += Math.min(dt, 1000);
+          clips._turn(c);
+        }
+      }
+      next();
+    });
+    next();
+  },
+  _draw(c) {
+    const src = c.src?.isConnected ? c.src : biggestCanvas();
+    if (!src?.width || !src.height) return;
+    if (c.src !== src) {
+      c.src = src;
+      c.flat = null;
+      // A 2D canvas can be see-through; put the page's colour behind it. A WebGL one is left as it
+      // was: if the game skipped a frame it reads as empty, and the last picture should stay.
+      try { if (src.getContext('2d')) c.flat = getComputedStyle(document.body).backgroundColor; } catch { /* drawn by a worker */ }
+    }
+    const { cv, ctx } = c;
+    const k = Math.min(cv.width / src.width, cv.height / src.height);
+    let w = src.width * k, h = src.height * k;
+    if (cv.width - w < 3) w = cv.width;
+    if (cv.height - h < 3) h = cv.height;
+    if (c.shape !== `${src.width}x${src.height}`) { // resized while filming: letterbox it
+      c.shape = `${src.width}x${src.height}`;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, cv.width, cv.height);
+    }
+    const x = (cv.width - w) / 2, y = (cv.height - h) / 2;
+    if (c.flat) { ctx.fillStyle = '#000'; ctx.fillRect(x, y, w, h); ctx.fillStyle = c.flat; ctx.fillRect(x, y, w, h); }
+    ctx.drawImage(src, x, y, w, h);
+  },
+  /** Instant replay: start the second recording half a part in, and replace each when it is full. */
+  _turn(c) {
+    if (!c.replay || !c.parts.length) return; // none: a clip is being taken this moment
+    if (c.parts.length === 1 && c.parts[0].ms >= REPLAY_PART * 500) clips._begin();
+    else if (c.parts[0].ms >= REPLAY_PART * 1000) { clips._drop(c.parts.shift()); }
+  },
+
+  /** The clip so far. Instant replay starts over and keeps going; otherwise filming ends. */
+  async take() {
+    const c = clips.on;
+    const part = c?.parts[0];
+    if (!part || part.ms < 1000) throw new Error('Nothing recorded yet. Try again in a few seconds');
+    c.parts.shift();
+    await new Promise((res, rej) => {
+      part.rec.onstop = res;
+      part.rec.onerror = () => rej(new Error('The recording failed'));
+      part.rec.stop();
+    });
+    const blob = new Blob(part.chunks, { type: part.rec.mimeType.split(';')[0] });
+    const sound = !!c.tap;
+    if (clips.on === c) {
+      if (!c.replay) clips.stop();
+      else if (!c.parts.length) clips._begin();
+    }
+    if (!blob.size) throw new Error('The recording came out empty');
+    return { blob, seconds: part.ms / 1000, sound };
+  },
+
+  stop() {
+    const c = clips.on;
+    if (!c) return;
+    clips.on = null;
+    c.parts.forEach(clips._drop);
+    c.port?.close();
+    c.stream?.getTracks().forEach(t => t.stop());
+    c.tap?.close();
+    if (tap === c.tap) tap = null;
+    if (c.onhide) document.removeEventListener('visibilitychange', c.onhide);
+  },
+};
+if (clips.supported) watchAudio();
 
 function request(type, payload) {
   return new Promise(resolve => {
@@ -288,8 +546,8 @@ const YottaGaming = {
     initPromise = new Promise(resolve => {
       if (!inFrame) { resolve({ platform: false }); return; }
       window.addEventListener('message', onMessage);
-      // 'hello' carries no data, so it is safe to send before we know who the parent is.
-      window.parent.postMessage({ lumenGaming: VERSION, type: 'hello' }, '*');
+      // 'hello' says nothing about the player, so it is safe to send before we know who the parent is.
+      window.parent.postMessage({ lumenGaming: VERSION, type: 'hello', clips: clips.supported }, '*');
       const started = Date.now();
       const wait = () => {
         if (platformInfo) resolve(platformInfo);
