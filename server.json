@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.etredal/yotta-gaming",
+  "title": "Yotta Gaming",
+  "description": "Publish browser games, made with any engine or library, to the Yotta Gaming store.",
+  "version": "0.6.1",
+  "websiteUrl": "https://yottagaming.net/publish",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "yotta-gaming",
+      "version": "0.6.1",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }],
+      "environmentVariables": [
+        {
+          "name": "YOTTA_GAMING_TOKEN",
+          "description": "API token from the Developers page of the Yotta Gaming store",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

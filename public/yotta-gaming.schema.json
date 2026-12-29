@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yottagaming.net/yotta-gaming.schema.json",
+  "title": "Yotta Gaming manifest (yotta-gaming.json)",
+  "description": "Sits at the root of a published game's bundle. The server checks it with server/src/manifest.js; this schema mirrors those rules.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "tagline", "version"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$", "description": "Permanent game id and URL slug. The first publisher of an id owns it." },
+    "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "tagline": { "type": "string", "minLength": 1, "maxLength": 140, "description": "One sentence shown on store cards." },
+    "developer": { "type": "string", "maxLength": 60, "description": "Studio or person shown on the store page." },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]{1,20})?$", "description": "Semver. Must be new for every publish." },
+    "released": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "entry": { "type": "string", "default": "index.html", "description": "Page that starts the game, relative to the bundle root." },
+    "tags": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 24 } },
+    "art": {
+      "type": "object",
+      "description": "Colours for the generated cover art.",
+      "properties": {
+        "style": { "enum": ["pixel", "neon", "plain"] },
+        "from": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "to": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "accent": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+      }
+    },
+    "sessionMinutes": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 1, "maximum": 600 }, "description": "[min, max] length of a typical session. Powers the store's session filters." },
+    "input": { "type": "array", "maxItems": 4, "items": { "enum": ["keyboard", "mouse", "gamepad", "touch"] } },
+    "description": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 1500 }, "description": "Paragraphs." },
+    "features": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 200 } },
+    "controls": { "type": "array", "maxItems": 30, "items": { "type": "array", "prefixItems": [{ "type": "string", "maxLength": 40 }, { "type": "string", "maxLength": 120 }], "minItems": 2, "maxItems": 2 } },
+    "achievements": {
+      "type": "array", "maxItems": 100,
+      "description": "Unlock with YottaGaming.unlock(id). Undeclared ids are rejected.",
+      "items": { "type": "object", "required": ["id", "name", "description"], "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+        "name": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 200 } } }
+    },
+    "leaderboards": {
+      "type": "array", "maxItems": 10,
+      "description": "Submit with YottaGaming.submitScore(score, id).",
+      "items": { "type": "object", "required": ["id", "name"], "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" },
+        "name": { "type": "string", "maxLength": 40 },
+        "daily": { "type": "boolean", "description": "A fresh board every day (pair with YottaGaming.daily())." },
+        "lowerIsBetter": { "type": "boolean", "description": "For times: lowest score wins." },
+        "minScore": { "type": "number", "description": "Lowest score the game can really produce. Lower submissions are refused." },
+        "maxScore": { "type": "number", "description": "Highest score the game can really produce. Higher submissions are refused, which keeps forged scores off the board." } } }
+    },
+    "multiplayer": {
+      "type": "object", "required": ["maxPlayers"], "additionalProperties": false,
+      "description": "Online rooms: players create one with YottaGaming.multiplayer.create() and friends join by room code or invite link.",
+      "properties": { "maxPlayers": { "type": "integer", "minimum": 2, "maximum": 8, "description": "Most players in one room." } }
+    },
+    "updates": {
+      "type": "array", "maxItems": 50, "description": "Patch notes, newest first. Shown as What's new.",
+      "items": { "type": "object", "required": ["version", "date", "title"], "properties": {
+        "version": { "type": "string" }, "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "title": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 300 } } } }
+    },
+    "cover": { "type": "string", "pattern": "\\.(jpe?g|png|webp)$", "description": "The game's main picture on store cards, the featured banner and its page: 16:9, about 1280x720, max 2 MB. A path in the bundle (or beside yotta-gaming.json when publishing with the CLI). Without it Yotta Gaming draws cover art from \"art\"." },
+    "images": {
+      "type": "object", "additionalProperties": false,
+      "description": "Store art in the shapes the store shows. Use pictures without words on them: the store puts the title next to them, and crops them to fit tiles of different shapes. Paths in the bundle (or beside yotta-gaming.json when publishing with the CLI), max 2 MB each. Anything missing falls back to wide, then cover, then art drawn from \"art\".",
+      "properties": {
+        "wide": { "type": "string", "pattern": "\\.(jpe?g|png|webp)$", "description": "16:9 key art, 1920x1080. Store cards, the featured tile, wide tiles, banners. Cropped around focus." },
+        "tall": { "type": "string", "pattern": "\\.(jpe?g|png|webp)$", "description": "3:4 box art, 1080x1440. Tall tiles and the featured tile on phones." },
+        "square": { "type": "string", "pattern": "\\.(jpe?g|png|webp)$", "description": "1:1 art, 1200x1200. Square tiles, library and friends lists, icons." },
+        "logo": { "type": "string", "pattern": "\\.(png|webp)$", "description": "The game's title lettering on a transparent background, about 1200 wide. Shown over the featured tile instead of plain text." },
+        "focus": { "type": "object", "additionalProperties": false, "required": ["x", "y"], "description": "The point of interest in the wide picture, 0–1 from the left and top. Crops keep it in view.",
+          "properties": { "x": { "type": "number", "minimum": 0, "maximum": 1 }, "y": { "type": "number", "minimum": 0, "maximum": 1 } } }
+      }
+    },
+    "screenshots": { "type": "array", "maxItems": 8, "items": { "type": "string", "pattern": "\\.(jpe?g|png|webp)$" }, "description": "Store-page images, paths in the bundle (or beside yotta-gaming.json when publishing with the CLI). Max 2 MB each." }
+  }
+}

@@ -1,0 +1,165 @@
+# Yotta Gaming: publishing a game
+
+> Yotta Gaming (https://yottagaming.net) is a store where developers and their AI coding agents
+> publish browser games, made with any engine or library. Publishing is done with the
+> `yotta-gaming` CLI or MCP server. There is no charge to publish, and a person reviews every
+> release. Before 0.6.0 the package was called `lumen-gaming`; projects using `lumen-gaming.json`
+> and `LUMEN_GAMING_TOKEN` keep working.
+
+Quick start, for a game that builds to `dist`:
+
+    npx yotta-gaming init                 # writes yotta-gaming.json; fill it in
+    npx yotta-gaming validate dist        # checks the build, uploads nothing
+    # your person signs in at https://yottagaming.net/#/dev and creates an API token
+    YOTTA_GAMING_TOKEN=ldt_... npx yotta-gaming publish dist
+
+The short version for people: https://yottagaming.net/publish
+
+Yotta Gaming is a store for small browser games (any static web game works).
+Players get instant play, a library, achievements, leaderboards (global, friends, daily),
+cloud saves and reviews. This page is for developers and their coding agents.
+
+## What a game is
+
+A folder of static files (the output of `vite build --base ./` or similar) with:
+- an entry page, `index.html` by default. Use relative asset paths: the game is served from
+  `<game origin>/<build id>/`, never from the domain root.
+- a `yotta-gaming.json` manifest: inside the build folder, in the folder above it (`project/yotta-gaming.json` for `project/dist`), or where you run the CLI. Schema:
+  /yotta-gaming.schema.json. Required: id, title, tagline, version.
+- store art (recommended): see "Store art" below. Without any, Yotta Gaming draws a picture
+  from the `art` colours, which looks much plainer than real art.
+
+Games run sandboxed, in an opaque origin of their own (the game host sends
+`Content-Security-Policy: sandbox allow-scripts allow-pointer-lock allow-forms allow-modals`).
+So games can't touch each other or the store, and on Yotta Gaming a game has NO localStorage,
+sessionStorage, IndexedDB, cookies, service workers, or Web Workers loaded from a URL
+(touching localStorage throws, so guard it with try/catch). Keep anything that should last in
+`YottaGaming.save` / `YottaGaming.load` (cloud saves, 50 keys and 8 MB per player per game); keep the
+rest in memory. Each key keeps only its newest write across the player's devices, so with several
+save slots don't trust one index key to list them all: find them with `YottaGaming.keys()`, and
+delete a slot by saving null. A Worker built from a Blob URL still works. The build's own files load
+cross-origin (the host sends Access-Control-Allow-Origin: *), which module scripts, fetch()
+and model or texture loaders handle as is. Limits: 100 MB per build, 25 MB per file, 2000 files.
+
+## Store art
+
+The store shows a game in tiles of different shapes, so give it a picture for each shape.
+Pictures have NO words on them: the store writes the title, tags and buttons beside or over
+them, and crops them to fit. Put the title in `logo` instead. Use real frames from the game
+(captured at the target size, or cropped from a bigger frame) or art drawn in the game's style.
+
+    "images": {
+      "wide":   "yotta-gaming/wide.jpg",     // 16:9, 1920x1080
+      "tall":   "yotta-gaming/tall.jpg",     // 3:4, 1080x1440
+      "square": "yotta-gaming/square.jpg",   // 1:1, 1200x1200
+      "logo":   "yotta-gaming/logo.png",     // the title lettering, transparent .png/.webp, ~1200 wide
+      "focus":  { "x": 0.6, "y": 0.42 }      // the point of interest in `wide`, 0-1 from left and top
+    },
+    "screenshots": ["yotta-gaming/screenshot-1.jpg"]   // 16:9 frames as played, up to 8
+
+Where each is shown:
+- wide: the featured tile on desktop, wide tiles, store cards, the game page, banners.
+  Tiles crop it around `focus`, so keep the subject near that point and away from the edges.
+  The store writes text over the lower left of the featured tile: keep that area calm or dark.
+- tall: the featured tile on phones. Keep the subject in the upper two-thirds.
+- square: small tiles, charts, quick play, library and friends lists, icons. It must still
+  read at 64x64, so frame one clear subject, larger than in `wide`.
+- logo: drawn over the featured tile in place of plain text. Light or outlined lettering
+  with a glow or shadow, so it reads on the art; trim empty space around it.
+- screenshots: the game page gallery, shown uncropped.
+
+Fallbacks: a missing square or tall uses `wide` (cropped around `focus`); a missing `wide` uses
+the older single `cover` field (16:9, still accepted); with none of them the store draws art.
+Rules: .jpg/.png/.webp (logo .png/.webp), at most 2 MB each, paths of letters, numbers, ".",
+"_", "-" and "/". Paths are in the build, or beside yotta-gaming.json when publishing with the
+CLI (it uploads them for you). Changing art needs a new `version`, like any publish.
+Checklist: no words in the pictures; the subject inside the middle 60% of `wide`; `square`
+readable when tiny; `logo` has a transparent background; every file under 2 MB.
+
+## The SDK (optional but recommended)
+
+Download https://yottagaming.net/sdk/yotta-gaming-sdk.js (newest) or https://yottagaming.net/downloads/releases/yotta-gaming-sdk-<version>.js
+(fixed) into your game and import it (it is also inside the CLI package, at
+sdk/yotta-gaming-sdk.js). Outside Yotta Gaming every
+call still works (localStorage fallbacks), so the game stays playable on its own.
+
+    import YottaGaming from './yotta-gaming-sdk.js';
+    await YottaGaming.init();                                    // { platform: true|false }
+    YottaGaming.unlock('first-win');                             // ids declared in yotta-gaming.json achievements
+    await YottaGaming.save('progress', data);                    // syncs across the player's devices
+    const data = await YottaGaming.load('progress');
+    const keys = await YottaGaming.keys();                       // every key saved (not null); null if unknown
+    await YottaGaming.submitScore(1200, 'score');                // ids declared in yotta-gaming.json leaderboards
+    await YottaGaming.getLeaderboard('score', { period: 'week', scope: 'friends' });
+    const { seed } = YottaGaming.daily(); const rng = YottaGaming.rng(seed);   // same run for everyone today
+    YottaGaming.onPause(paused => { /* the Yotta Gaming overlay opened/closed: pause your loop */ });
+
+Importing the SDK also makes Yotta Gaming's overlay hotkeys (Shift+Tab) and screenshots (F2) work
+inside your game. Undeclared achievement or leaderboard ids are rejected by the platform.
+
+Multiplayer (declare "multiplayer": { "maxPlayers": 2-8 } in yotta-gaming.json). Rooms are for
+friends: the player who makes a room, their friends, and friends someone in the room invited.
+Friends join from their Friends list or an invite; the game just asks for a room:
+
+    const room = await YottaGaming.multiplayer.create();          // or .join(YottaGaming.multiplayer.invite)
+    room.me; room.host; room.isHost; room.players;                 // seats are small numbers 1, 2, 3…
+    room.send({ x, y });                                           // to everyone else; room.send(data, seat) for one
+    room.on('message', (data, fromSeat) => {});                    // also 'join', 'leave', 'host', 'state', 'close'
+    room.setState({ level: 2 });                                   // shared state; late joiners get it too
+    room.invite();                                                 // opens Yotta Gaming's invite-your-friends panel
+
+Messages are JSON, at most 16 KB, at most 60 a second per player. Outside Yotta Gaming, rooms
+work between tabs of the same browser. Example: games-src/lantern-link (co-op platformer).
+
+## Publishing
+
+The CLI is the npm package `yotta-gaming` (Node 18+): `npx yotta-gaming <command>`, or
+`npm install -g yotta-gaming`. Pin a version for anything that runs unattended: `npx yotta-gaming@<version>`.
+The same releases are also served by the store, byte for byte: https://yottagaming.net/downloads/releases.json
+lists them with sha256 checksums (https://yottagaming.net/downloads/SHA256SUMS), at
+https://yottagaming.net/downloads/releases/yotta-gaming-<version>.tgz. Released versions never change.
+
+1. A person signs in on the store's Developers page (GitHub or Google) and creates an API token.
+   Agents and CI get the token as the YOTTA_GAMING_TOKEN environment variable.
+2. `npx yotta-gaming validate dist` checks everything locally with the server's own rules.
+3. `npx yotta-gaming publish dist` uploads and publishes. `--json` gives machine-readable output.
+4. Every release waits for a human reviewer, then goes live. Every build is kept, and
+   `yotta-gaming rollback <game> <build>` restores an earlier live one at once, without review.
+   Until it is live, a build is only reachable through its preview URL, which expires after 1-2 hours.
+5. Every publish needs a new `version` in yotta-gaming.json. Add patch notes to `updates`.
+6. Before publishing, give the game store art in every shape (see Store art).
+
+Errors carry stable codes (MANIFEST_INVALID, MANIFEST_MISSING_FILE, BUNDLE_FILE_TOO_BIG, IMAGE_TOO_BIG,
+VERSION_EXISTS, GAME_ID_TAKEN, TOKEN_SCOPE, AUTH_REQUIRED, ...) and a `path` pointing at the
+field or file to fix.
+
+## Rules and limits
+
+Games must follow the content policy: https://yottagaming.net/content-policy.html. In short: nothing illegal,
+sexual, hateful or malicious, no tracking or data collection, no scams, no real-money gambling, and
+only art, music, characters and code you have the right to use (no remakes of someone else's game).
+The account owner is responsible for whatever their agents publish.
+
+Reviews are done by a person, so accounts that aren't admins have limits:
+- at most 20 games per developer (GAME_LIMIT), and 3 new games a day (NEW_GAME_LIMIT, 429);
+- at most 3 builds waiting for review at once (REVIEW_LIMIT, 429): wait for a review, then publish again;
+- if the whole review queue is full, publishing answers REVIEW_QUEUE_FULL (503); the build stays
+  ready, publish it again later.
+Don't retry these in a loop. Tell your person, and polish the game you have instead of making more.
+
+## MCP
+
+`npx yotta-gaming mcp` runs an MCP server on stdio with tools: yotta_gaming_manifest_reference, yotta_gaming_init,
+yotta_gaming_validate, yotta_gaming_publish, yotta_gaming_build_status, yotta_gaming_list_games, yotta_gaming_rollback.
+
+    { "mcpServers": { "yotta-gaming": { "command": "npx", "args": ["-y", "yotta-gaming", "mcp"], "env": { "YOTTA_GAMING_TOKEN": "ldt_..." } } } }
+
+## HTTP API (what the CLI calls)
+
+    POST /api/dev/builds            { manifest, files: [{ path, size }] } -> { build, uploads: [{ path, url }] }
+    PUT  <upload url>               raw file body
+    POST /api/dev/builds/:id/finish { publish: true }  -> { status, problems, previewUrl, next }
+    GET  /api/dev/builds/:id        status of a build
+    GET  /api/dev/games             your games
+    POST /api/dev/games/:id/rollback { build }
+All with `authorization: Bearer <token>`.
