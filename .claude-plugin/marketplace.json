@@ -1,0 +1,8 @@
+{
+  "name": "yotta-gaming",
+  "description": "Publish browser games to Yotta Gaming.",
+  "owner": { "name": "Yotta Gaming" },
+  "plugins": [
+    { "name": "yotta-gaming", "source": "./", "description": "Publish browser games to Yotta Gaming from your coding agent, or automatically on every push to GitHub." }
+  ]
+}

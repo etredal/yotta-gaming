@@ -2,18 +2,24 @@
 
 > Yotta Gaming (https://yottagaming.net) is a store where developers and their AI coding agents
 > publish browser games, made with any engine or library. Publishing is done with the
-> `yotta-gaming` CLI or MCP server. There is no charge to publish, and a person reviews every
-> release. Before 0.6.0 the package was called `lumen-gaming`; projects using `lumen-gaming.json`
+> `yotta-gaming` CLI or MCP server. There is no charge to publish. A person reviews every new
+> game. Before 0.6.0 the package was called `lumen-gaming`; projects using `lumen-gaming.json`
 > and `LUMEN_GAMING_TOKEN` keep working.
 
 Quick start, for a game that builds to `dist`:
 
     npx yotta-gaming init                 # writes yotta-gaming.json; fill it in
     npx yotta-gaming validate dist        # checks the build, uploads nothing
-    # your person signs in at https://yottagaming.net/#/dev and creates an API token
-    YOTTA_GAMING_TOKEN=ldt_... npx yotta-gaming publish dist
+    npx yotta-gaming login --no-wait      # prints a link and a code: your person opens it and approves
+    npx yotta-gaming login --no-wait      # run it again once they have: you are signed in
+    npx yotta-gaming publish dist
+
+To publish automatically on every push to GitHub, after the first publish:
+
+    npx yotta-gaming github               # links the repository and writes the workflow; commit and push it
 
 The short version for people: https://yottagaming.net/publish
+Automatic publishing: https://yottagaming.net/autopublish
 
 Yotta Gaming is a store for small browser games (any static web game works).
 Players get instant play, a library, achievements, leaderboards (global, friends, daily),
@@ -133,19 +139,46 @@ The same releases are also served by the store, byte for byte: https://yottagami
 lists them with sha256 checksums (https://yottagaming.net/downloads/SHA256SUMS), at
 https://yottagaming.net/downloads/releases/yotta-gaming-<version>.tgz. Released versions never change.
 
-1. A person signs in on the store's Developers page (GitHub or Google) and creates an API token.
-   Agents and CI get the token as the YOTTA_GAMING_TOKEN environment variable.
+1. Sign in: `npx yotta-gaming login` prints a link and a code. A person opens the link, signs in with
+   Google or GitHub, checks the code and approves. The token is saved in ~/.yotta-gaming, and nobody has to
+   copy it. Without `--no-wait` the command waits up to 10 minutes for the approval. A token made on the
+   Developers page works too, as the YOTTA_GAMING_TOKEN environment variable.
 2. `npx yotta-gaming validate dist` checks everything locally with the server's own rules.
 3. `npx yotta-gaming publish dist` uploads and publishes. `--json` gives machine-readable output.
-4. Every release waits for a human reviewer, then goes live. Every build is kept, and
+4. A new game waits for a human reviewer, then goes live. Updates wait too, until Yotta Gaming marks the
+   game as trusted: from then on they go live at once. Every build is kept, and
    `yotta-gaming rollback <game> <build>` restores an earlier live one at once, without review.
    Until it is live, a build is only reachable through its preview URL, which expires after 1-2 hours.
-5. Every publish needs a new `version` in yotta-gaming.json. Add patch notes to `updates`.
+5. Every publish needs a new `version` in yotta-gaming.json, or `--bump` to use the next free one.
+   Add patch notes to `updates`. A new version replaces an older one still waiting for review.
 6. Before publishing, give the game store art in every shape (see Store art).
 
 Errors carry stable codes (MANIFEST_INVALID, MANIFEST_MISSING_FILE, BUNDLE_FILE_TOO_BIG, IMAGE_TOO_BIG,
 VERSION_EXISTS, GAME_ID_TAKEN, TOKEN_SCOPE, AUTH_REQUIRED, ...) and a `path` pointing at the
 field or file to fix.
+
+## Automatic publishing (GitHub Actions)
+
+Publish the game once, then run `npx yotta-gaming github` in the project's folder. It links the project's
+GitHub repository to the game and writes .github/workflows/yotta-gaming.yml, which builds the game and
+publishes it on every push. No token or secret is stored: GitHub signs an identity token for each run, and
+Yotta Gaming accepts it only from the linked repository. The job needs `permissions: id-token: write`.
+Pull requests can't publish. Unlink the repository on the Developers page.
+
+    on: { push: { branches: [main] } }
+    permissions: { contents: read, id-token: write }
+    jobs:
+      publish:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v6
+          - uses: actions/setup-node@v6
+            with: { node-version: 24 }
+          - run: npm ci
+          - run: npm run build
+          - run: npx -y yotta-gaming publish dist --bump
+
+On another CI, make a token limited to the game on the Developers page and set it as YOTTA_GAMING_TOKEN.
 
 ## Rules and limits
 
@@ -164,16 +197,22 @@ Don't retry these in a loop. Tell your person, and polish the game you have inst
 ## MCP
 
 `npx yotta-gaming mcp` runs an MCP server on stdio with tools: yotta_gaming_manifest_reference, yotta_gaming_init,
-yotta_gaming_validate, yotta_gaming_publish, yotta_gaming_build_status, yotta_gaming_list_games, yotta_gaming_rollback.
+yotta_gaming_validate, yotta_gaming_login, yotta_gaming_publish, yotta_gaming_setup_github, yotta_gaming_build_status, yotta_gaming_list_games, yotta_gaming_rollback.
 
-    { "mcpServers": { "yotta-gaming": { "command": "npx", "args": ["-y", "yotta-gaming", "mcp"], "env": { "YOTTA_GAMING_TOKEN": "ldt_..." } } } }
+    { "mcpServers": { "yotta-gaming": { "command": "npx", "args": ["-y", "yotta-gaming", "mcp"] } } }
+
+In Claude Code: claude mcp add yotta-gaming -- npx -y yotta-gaming mcp
+No token is needed to start: when a tool answers AUTH_REQUIRED, call yotta_gaming_login and show your person the link and code.
 
 ## HTTP API (what the CLI calls)
 
+    POST /api/dev/connect           { label } -> { device, code, url }   (no token; a person approves at url)
+    POST /api/dev/connect/token     { device } -> { status: waiting } or { status: approved, token }
+    POST /api/dev/games/:id/repo    { repo: "owner/name" }  link a GitHub repository
     POST /api/dev/builds            { manifest, files: [{ path, size }] } -> { build, uploads: [{ path, url }] }
     PUT  <upload url>               raw file body
     POST /api/dev/builds/:id/finish { publish: true }  -> { status, problems, previewUrl, next }
     GET  /api/dev/builds/:id        status of a build
     GET  /api/dev/games             your games
     POST /api/dev/games/:id/rollback { build }
-All with `authorization: Bearer <token>`.
+All but the first two with `authorization: Bearer <token>`.

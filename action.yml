@@ -1,0 +1,22 @@
+name: Publish a browser game on Yotta Gaming
+description: Publishes a built web game to Yotta Gaming on every push, with no secret to store.
+author: Yotta Gaming
+branding: { icon: play, color: purple }
+inputs:
+  dir:
+    description: Folder with the built game
+    default: dist
+  bump:
+    description: Use the next free version when this one was already published
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GAME_DIR: ${{ inputs.dir }}
+        BUMP: ${{ inputs.bump }}
+      run: |
+        args=(publish "$GAME_DIR")
+        if [ "$BUMP" = "true" ]; then args+=(--bump); fi
+        node "$GITHUB_ACTION_PATH/cli/yotta-gaming.mjs" "${args[@]}"

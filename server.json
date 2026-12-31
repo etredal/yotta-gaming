@@ -3,20 +3,20 @@
   "name": "io.github.etredal/yotta-gaming",
   "title": "Yotta Gaming",
   "description": "Publish browser games, made with any engine or library, to the Yotta Gaming store.",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "websiteUrl": "https://yottagaming.net/publish",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "yotta-gaming",
-      "version": "0.8.1",
+      "version": "0.9.0",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }],
       "environmentVariables": [
         {
           "name": "YOTTA_GAMING_TOKEN",
-          "description": "API token from the Developers page of the Yotta Gaming store",
-          "isRequired": true,
+          "description": "Optional API token. Without it, the yotta_gaming_login tool signs in with one click in a browser",
+          "isRequired": false,
           "isSecret": true
         }
       ]

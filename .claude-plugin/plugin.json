@@ -1,0 +1,12 @@
+{
+  "name": "yotta-gaming",
+  "description": "Publish browser games to Yotta Gaming from your coding agent, or automatically on every push to GitHub.",
+  "version": "0.9.0",
+  "author": { "name": "Yotta Gaming", "url": "https://yottagaming.net" },
+  "homepage": "https://yottagaming.net/autopublish",
+  "repository": "https://github.com/etredal/yotta-gaming",
+  "license": "MIT",
+  "mcpServers": {
+    "yotta-gaming": { "command": "npx", "args": ["-y", "yotta-gaming", "mcp"] }
+  }
+}

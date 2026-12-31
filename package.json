@@ -1,6 +1,6 @@
 {
   "name": "yotta-gaming",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "mcpName": "io.github.etredal/yotta-gaming",
   "description": "Publish browser games to Yotta Gaming: CLI, MCP server for AI coding agents, and the game SDK.",
   "keywords": [
@@ -10,6 +10,9 @@
     "web-game",
     "game-publishing",
     "publish-game",
+    "autopublish",
+    "game-deployment",
+    "github-actions",
     "mcp",
     "mcp-server",
     "ai-agent",
@@ -35,5 +38,8 @@
   },
   "homepage": "https://yottagaming.net/publish",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/etredal/yotta-gaming.git" }
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/etredal/yotta-gaming.git"
+  }
 }
