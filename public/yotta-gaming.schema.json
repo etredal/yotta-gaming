@@ -52,7 +52,7 @@
     },
     "multiplayer": {
       "type": "object", "required": ["maxPlayers"], "additionalProperties": false,
-      "description": "Online rooms: players create one with YottaGaming.multiplayer.create() and friends join by room code or invite link.",
+      "description": "Online rooms: players create one with YottaGaming.multiplayer.create() and friends join by room code or invite link, or YottaGaming.multiplayer.quickJoin() puts them in an open room with strangers.",
       "properties": { "maxPlayers": { "type": "integer", "minimum": 2, "maximum": 8, "description": "Most players in one room." } }
     },
     "updates": {

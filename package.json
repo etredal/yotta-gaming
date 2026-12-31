@@ -1,6 +1,6 @@
 {
   "name": "yotta-gaming",
-  "version": "0.7.0",
+  "version": "0.8.1",
   "mcpName": "io.github.etredal/yotta-gaming",
   "description": "Publish browser games to Yotta Gaming: CLI, MCP server for AI coding agents, and the game SDK.",
   "keywords": [

@@ -17,11 +17,12 @@
  *
  * Multiplayer (games whose manifest has "multiplayer": { "maxPlayers": n }):
  *   const room = await YottaGaming.multiplayer.create();      // or .join('K7QFD'), or .join(multiplayer.invite)
+ *   const open = await YottaGaming.multiplayer.quickJoin();    // or: an open room with whoever is playing
  *   room.code; room.me; room.host; room.isHost; room.players;  // seats are small numbers: 1, 2, 3…
  *   room.send({ x, y });                                       // to everyone else (or room.send(data, seat))
  *   room.on('message', (data, fromSeat) => …);                 // also 'join', 'leave', 'host', 'state', 'close'
  *   room.setState({ level: 2 });                               // shared; players who join later get it too
- *   room.invite();                                             // opens Yotta Gaming's invite-your-friends panel
+ *   room.invite();                                             // opens Yotta Gaming's invite panel: a link anyone can join with, and your friends
  *   room.leave();
  * Standalone, rooms work between tabs of the same browser, which is handy while developing.
  *
@@ -36,6 +37,8 @@
 
 const VERSION = 1;
 const HANDSHAKE_TIMEOUT_MS = 1500;
+const HANDSHAKE_TIMEOUT_STORE_MS = 20000; // when only Yotta Gaming can be the page around the game
+const TICK_MS = 30;
 const inFrame = typeof window !== 'undefined' && window.parent !== window;
 
 let parentOrigin = null; // learned from the platform's welcome message
@@ -395,6 +398,8 @@ class Room {
     this.me = welcome.you;
     this.host = welcome.host;
     this.state = { ...(welcome.state ?? {}) };
+    /** True for an open room (quickJoin): strangers can come in. */
+    this.public = !!welcome.public;
     this.local = transport.local;
     this._players = new Map(welcome.players.map(p => [p.seat, p]));
     this._t = transport;
@@ -416,7 +421,7 @@ class Room {
   send(data, to) { if (this.open) this._t.send({ t: 'msg', data, ...(to ? { to } : {}) }); }
   /** Merge keys into the room's shared state (null deletes a key). Everyone gets a 'state' event, you too. */
   setState(patch) { if (this.open) this._t.send({ t: 'state', patch }); }
-  /** On Yotta Gaming: opens the panel for inviting friends (only friends can join). Resolves with the room code. */
+  /** On Yotta Gaming: opens the invite panel, with a link that lets anyone who has it in, and your friends. A room's code alone lets in only friends, unless the room is open. Resolves with the room code. */
   async invite() { if (!this.local) send({ type: 'room-invite' }); return this.code; }
   leave() {
     if (!this.open) return;
@@ -460,7 +465,7 @@ function platformRoom(kind, code) {
 }
 
 /** Standalone: a room shared by this browser's tabs, so a game can be tried without Yotta Gaming. */
-function localRoom(code) {
+function localRoom(code, isPublic = false) {
   const ch = new BroadcastChannel(`lumen-gaming-room:${location.pathname}:${code}`);
   const id = Math.random().toString(36).slice(2);
   const at = Date.now() + Math.random();
@@ -492,7 +497,7 @@ function localRoom(code) {
       const name = `Player ${seat}`;
       const players = [...[...others.values()].map(o => ({ seat: o.seat, name: o.name })), { seat, name }];
       const bye = () => ch.postMessage({ k: 'bye', id });
-      room = new Room(code, { you: seat, host: seat, players, state: oldestState ?? {} }, {
+      room = new Room(code, { you: seat, host: seat, players, state: oldestState ?? {}, public: isPublic }, {
         local: true,
         send: m => {
           if (m.t === 'msg') ch.postMessage({ k: 'msg', from: seat, to: m.to, data: m.data });
@@ -526,6 +531,15 @@ const multiplayer = {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     return localRoom(Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join(''));
   },
+  /**
+   * Quick join: puts the player in an open room with a free seat, or opens one, so strangers play
+   * together. Expect players to come and go at any time. Rejects like join().
+   */
+  async quickJoin() {
+    await YottaGaming.init();
+    currentRoom?.leave();
+    return platformInfo ? platformRoom('room-quick') : localRoom('QUCKK', true); // standalone: one room for every tab
+  },
   /** Join a room by its code. Rejects with an Error whose message can be shown (room full, offline…). */
   async join(code) {
     await YottaGaming.init();
@@ -548,11 +562,16 @@ const YottaGaming = {
       window.addEventListener('message', onMessage);
       // 'hello' says nothing about the player, so it is safe to send before we know who the parent is.
       window.parent.postMessage({ lumenGaming: VERSION, type: 'hello', clips: clips.supported }, '*');
-      const started = Date.now();
+      // Yotta Gaming's game host runs games in an opaque origin, inside the store's page only, so an answer
+      // is coming, however slow the computer. Anywhere else (a preview frame) the wait is short.
+      const limit = globalThis.origin === 'null' ? HANDSHAKE_TIMEOUT_STORE_MS : HANDSHAKE_TIMEOUT_MS;
+      // Counted in turns this page got, not by the clock: while a game is busy loading, the answer can be
+      // here already and unread, and time that passed that way says nothing about whether one comes.
+      let waited = 0;
       const wait = () => {
         if (platformInfo) resolve(platformInfo);
-        else if (Date.now() - started > HANDSHAKE_TIMEOUT_MS) { queue.length = 0; resolve({ platform: false }); }
-        else setTimeout(wait, 30);
+        else if (waited > limit) { queue.length = 0; resolve({ platform: false }); }
+        else { waited += TICK_MS; setTimeout(wait, TICK_MS); }
       };
       wait();
     });

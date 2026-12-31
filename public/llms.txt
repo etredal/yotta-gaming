@@ -104,16 +104,23 @@ YouTube Shorts or Instagram Reels with your game's short link, https://yottagami
 Clips show the biggest <canvas>, not HTML drawn over it, and have the game's Web Audio sound (not
 <audio> elements); import the SDK before creating an AudioContext. Undeclared achievement or leaderboard ids are rejected by the platform.
 
-Multiplayer (declare "multiplayer": { "maxPlayers": 2-8 } in yotta-gaming.json). Rooms are for
-friends: the player who makes a room, their friends, and friends someone in the room invited.
-Friends join from their Friends list or an invite; the game just asks for a room:
+Multiplayer (declare "multiplayer": { "maxPlayers": 2-8 } in yotta-gaming.json). A room
+made with create() is for friends: the player who makes it, their friends, friends someone in the room
+invited, and anyone who was sent the room's invite link (no account needed). The game just asks for a room:
 
     const room = await YottaGaming.multiplayer.create();          // or .join(YottaGaming.multiplayer.invite)
+    const open = await YottaGaming.multiplayer.quickJoin();       // SDK 0.8.0: an open room with strangers
     room.me; room.host; room.isHost; room.players;                 // seats are small numbers 1, 2, 3…
     room.send({ x, y });                                           // to everyone else; room.send(data, seat) for one
     room.on('message', (data, fromSeat) => {});                    // also 'join', 'leave', 'host', 'state', 'close'
     room.setState({ level: 2 });                                   // shared state; late joiners get it too
-    room.invite();                                                 // opens Yotta Gaming's invite-your-friends panel
+    room.invite();                                                 // opens Yotta Gaming's invite panel: a link to send, and your friends
+
+quickJoin() puts the player in an open room that has a free seat, or opens a new one (room.public is
+true). Players come and go at any time, so let people drop in: keep what a newcomer needs in the
+shared state. When the host leaves, 'host' names the next one, who must take over. Never trust what
+strangers send: check types and ranges, and show room.players names as text, not HTML. Players block
+and report each other in Yotta Gaming's overlay; the game needs nothing for that.
 
 Messages are JSON, at most 16 KB, at most 60 a second per player. Outside Yotta Gaming, rooms
 work between tabs of the same browser. Example: games-src/lantern-link (co-op platformer).
@@ -142,7 +149,7 @@ field or file to fix.
 
 ## Rules and limits
 
-Games must follow the content policy: https://yottagaming.net/content-policy.html. In short: nothing illegal,
+Games must follow the content policy: https://yottagaming.net/content-policy. In short: nothing illegal,
 sexual, hateful or malicious, no tracking or data collection, no scams, no real-money gambling, and
 only art, music, characters and code you have the right to use (no remakes of someone else's game).
 The account owner is responsible for whatever their agents publish.

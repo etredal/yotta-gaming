@@ -29,7 +29,7 @@ import { MANIFEST_NAMES, validateManifest, validateFiles, cleanPath, storeFiles 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // The CLI package's version. Bump it whenever anything packed by scripts/pack-cli.mjs changes:
 // released versions are permanent, and the build refuses to change one.
-const VERSION = '0.7.0';
+const VERSION = '0.8.1';
 const DEFAULT_API = 'https://yottagaming.net';
 const CRED_FILE = join(homedir(), '.yotta-gaming', 'credentials.json');
 const OLD_CRED_FILE = join(homedir(), '.lumen-gaming', 'credentials.json');
